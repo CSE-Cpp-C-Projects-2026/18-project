@@ -1,179 +1,207 @@
-#include<iostream>
 #include <iostream>
+#include <iomanip>
 #include <fstream>
 #include <sstream>
 #include <vector>
-#include <queue>
-#include <map>
+#include <list>
 #include <set>
+#include <map>
+#include <queue>
 #include <stack>
 #include <algorithm>
+#include <string>
 #include <limits>
 #include <stdexcept>
-#include <cstring>
+#include <ctime>
+#include <cstdio>
+#include <cctype>
 using namespace std;
-template<class T>
-void saveField(ofstream &out, const T &v){ out << v << '\n'; }
-void saveField(ofstream &out, const string &v){ out << v << '\n'; }
-template<class T>
-bool readField(ifstream &in, T &v){ return static_cast<bool>(in >> v); }
-bool readField(ifstream &in, string &v){ return static_cast<bool>(getline(in >> ws, v)); }
-template<class T>
-class Box 
-{   T value;
-public:
-    Box(T v = T{}) : value(v) {}
-    T get() const{ return value; }
-};
-template<>
-class Box<string>
-{ string value;
-public:
-    Box(string v = "") : value(std::move(v)) {}
-    string get() const{ return value; }
-};
-template<class T>
-T recursiveCount(const vector<T> &v, size_t i = 0)
-{return i >= v.size() ? T{} : T{1} + recursiveCount(v, i + 1);
+inline bool hasText(const string &value) {
+    return !value.empty() && value.find_first_not_of(" \\t") != string::npos;
 }
-struct Camp
- { string venue, date, organizer;
+bool validDate(const string &date) {
+    if (date.size() != 10 || date[2] != '-' || date[5] != '-') return false;
+    for (size_t i = 0; i < date.size(); ++i)
+        if (i != 2 && i != 5 && !isdigit(static_cast<unsigned char>(date[i]))) return false;
+    int day = stoi(date.substr(0, 2));
+    int month = stoi(date.substr(3, 2));
+    int year = stoi(date.substr(6, 4));
+    if (year < 1900 || month < 1 || month > 12) return false;
+    const int daysInMonth[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int maxDay = daysInMonth[month - 1];
+    bool leap = (year % 400 == 0) || (year % 4 == 0 && year % 100 != 0);
+    if (month == 2 && leap) maxDay = 29;
+    return day >= 1 && day <= maxDay;
+}
+int dateKey(const string &date) {
+    if (!validDate(date)) return 0;
+    return stoi(date.substr(6, 4)) * 10000
+         + stoi(date.substr(3, 2)) * 100
+         + stoi(date.substr(0, 2));
+}
+int todayKey() {
+    time_t now = time(nullptr);
+    tm *local = localtime(&now);
+    if (!local) return 0;
+    return (local->tm_year + 1900) * 10000
+         + (local->tm_mon + 1) * 100
+         + local->tm_mday;
+}
+void printSection() { cout << "\n-----------------------------------------------\n"; }
+void printSection(const string &heading) { cout << "\n--- " << heading << " ---\n"; }
+void showMessage(const string &message = "Operation completed.") { cout << message << '\n'; }
+struct Camp {
+    string id, venue, date, organizer;
     int capacity = 0;
-    string services;
 };
-struct Participant
- {int id = 0;
-    string name, contact;
+struct Participant {
+    string id, name, contact;
     int age = 0;
-    bool consent = false, attended = false;
+    bool consent = false;
+    bool attended = false;
 };
-struct Station { int id = 0;
-    string service, staff;
-    int capacity = 0, completed = 0;
-    string slot;
+struct Station {
+    string id, name, staff, slot;
+    int capacity = 0;
+    int served = 0;
 };
-struct Token 
-{ int tokenNo = 0, participantId = 0, stationId = 0;
-    string status = "Waiting", observation = "";
+struct Token {
+    int number = 0;
+    string participantId, stationId, status;
+    string observation;
 };
-struct Referral 
-{ int participantId = 0;
-    string notes, destination, date, followup = "Pending";
+struct Referral {
+    string id, participantId, note, destination, date, followupStatus;
+};
+template <typename T>
+void showValue(const string &label, const T &value) {
+    cout << label << value << '\n';
+}
+template <typename T>
+class Box {
+    T value;
+public:
+    Box(T v = T()) : value(v) {}
+    T get() const { return value; }
+};
+template <>
+class Box<string> {
+    string value;
+public:
+    Box(string v = "") : value(v) {}
+    string get() const { return "Record: " + value; }
 };
 class RecordBase {
+protected:
+    string recordId;
 public:
+    RecordBase() : recordId("") {}
+    explicit RecordBase(const string &id) : recordId(id) {}
+    RecordBase(const RecordBase &other) : recordId(other.recordId) {}
+    RecordBase &operator=(const RecordBase &other) { recordId = other.recordId; return *this; }
     virtual void display() const = 0;
-    virtual ~RecordBase() = default;
+    virtual ~RecordBase() {}
 };
 class ParticipantRecord : public RecordBase {
-    Participant p;
+    string participantName;
+    int participantAge;
 public:
-    ParticipantRecord(Participant x) : p(std::move(x)) {}
-    void display() const override
-    {cout << "ID: " << p.id << " | " << p.name
-             << " | Age: " << p.age
-             << " | Contact: " << p.contact
-             << " | Consent: " << (p.consent ? "Yes" : "No")
-             << " | Attendance: " << (p.attended ? "Yes" : "No") << '\n';
+    ParticipantRecord() : RecordBase(), participantName(""), participantAge(0) {}
+    ParticipantRecord(const string &id, const string &name, int age)
+        : RecordBase(id), participantName(name), participantAge(age) {}
+    ParticipantRecord(const ParticipantRecord &p)
+        : RecordBase(p), participantName(p.participantName), participantAge(p.participantAge) {}
+    void display() const override {
+        cout << "ID: " << recordId << " | Name: " << participantName
+             << " | Age: " << participantAge << '\n';
     }
+    bool operator<(const ParticipantRecord &other) const {
+        return participantName < other.participantName;
+    }
+    friend void showPrivateId(const ParticipantRecord &p);
 };
+void showPrivateId(const ParticipantRecord &p) {
+    cout << "Participant ID (friend function): " << p.recordId << '\n';
+}
 class CampSystem {
+private:
     Camp camp;
+    bool campCreated = false;
     vector<Participant> participants;
     vector<Station> stations;
     vector<Token> tokens;
     vector<Referral> referrals;
-    queue<int> waitingByStation[20]; 
+    list<string> activityLog;
+    set<string> participantIds;
+    map<string, int> stationWorkload;
+    queue<int> waitingQueue; 
+    map<string, queue<int>> stationQueues; 
+    stack<string> recentActions;
     int nextToken = 1;
-    static int instances;
-public:
-    CampSystem() { ++instances; }
-    ~CampSystem() { --instances; }
-    CampSystem(const CampSystem &other)
-        : camp(other.camp), participants(other.participants), stations(other.stations),
-          tokens(other.tokens), referrals(other.referrals), nextToken(other.nextToken)
-    {  ++instances;
-        rebuildQueues();
+    static int totalSystems;
+    static string readLine(const string &prompt) {
+        cout << prompt;
+        string value;
+        getline(cin, value);
+        return value;
     }
-    CampSystem& operator=(const CampSystem &other)
-    { if (this != &other) {
-            camp = other.camp;
-            participants = other.participants;
-            stations = other.stations;
-            tokens = other.tokens;
-            referrals = other.referrals;
-            nextToken = other.nextToken;
-            rebuildQueues();
+    static int readInt(const string &prompt, int minimum, int maximum) {
+        while (true) {
+            cout << prompt;
+            string line;
+            getline(cin, line);
+            stringstream ss(line);
+            int value;
+            char extra;
+            if ((ss >> value) && !(ss >> extra) && value >= minimum && value <= maximum)
+                return value;
+            cout << "Invalid number. Enter a value from " << minimum << " to " << maximum << ".\n";
         }
-        return *this;
     }
-    static int countInstances() { return instances; }
-    friend ostream& operator<<(ostream &os, const CampSystem &s)
-    {  os << "Camp at " << s.camp.venue << " on " << s.camp.date
-           << " | Capacity: " << s.camp.capacity;
-        return os;
+    static bool validText(const string &s) { return hasText(s); }
+    int participantIndex(const string &id) const {
+        for (size_t i = 0; i < participants.size(); ++i)
+            if (participants[i].id == id) return static_cast<int>(i);
+        return -1;
     }
-    void rebuildQueues()
-    {  for (auto &q : waitingByStation)
-            q = queue<int>();
-        for (const auto &t : tokens)
-            if (t.status == "Waiting" && t.stationId >= 0 && t.stationId < (int)stations.size())
-                waitingByStation[t.stationId].push(t.tokenNo);
+    int stationIndex(const string &id) const {
+        for (size_t i = 0; i < stations.size(); ++i)
+            if (stations[i].id == id) return static_cast<int>(i);
+        return -1;
     }
-    void setupCamp()
-    {  cout << "Venue: ";
-        getline(cin, camp.venue);
-        if (camp.venue.empty())
-            throw runtime_error("Venue is mandatory.");
-        cout << "Date (DD-MM-YYYY): ";
-        getline(cin, camp.date);
-        cout << "Organizer: ";
-        getline(cin, camp.organizer);
-        cout << "Camp capacity: ";
-        camp.capacity = readInt(1, 100000);
-        cout << "Available services: ";
-        getline(cin, camp.services);
-        cout << "Camp details saved.\n";
+    int tokenIndex(int number) const {
+        for (size_t i = 0; i < tokens.size(); ++i)
+            if (tokens[i].number == number) return static_cast<int>(i);
+        return -1;
     }
-    int readInt(int lo, int hi)
-    { int x;
-        while (!(cin >> x) || x < lo || x > hi) {
-            cin.clear();
-            cin.ignore(numeric_limits<streamsize>::max(), '\n');
-            cout << "Enter a value from " << lo << " to " << hi << ": ";
-        }
-        cin.ignore(numeric_limits<streamsize>::max(), '\n');
-        return x;
+    int referralIndex(const string &id) const {
+        for (size_t i = 0; i < referrals.size(); ++i)
+            if (referrals[i].id == id) return static_cast<int>(i);
+        return -1;
     }
-    Participant* findParticipant(int id)
-    { for (auto &p : participants)
-            if (p.id == id)
-                return &p;
-        return nullptr;
+    static bool isActive(const string &status) {
+        return status == "Waiting" || status == "In Progress";
     }
-    Station* findStation(int id)
-    { if (id >= 0 && id < (int)stations.size())
-            return &stations[id];
-        return nullptr;
+    void logAction(const string &message) {
+        activityLog.push_back(message);
+        recentActions.push(message);
+        if (activityLog.size() > 100) activityLog.pop_front();
     }
-    void addParticipant()
-    { Participant p;
-        cout << "Participant ID: ";
-        p.id = readInt(1, 999999);
-        if (findParticipant(p.id))
-            throw runtime_error("Duplicate participant ID.");
-        cout << "Name: ";
-        getline(cin, p.name);
-        if (p.name.empty())
-            throw runtime_error("Name is mandatory.");
-        cout << "Age: ";
-        p.age = readInt(0, 120);
-        cout << "Contact: ";
-        getline(cin, p.contact);
-        if (p.contact.empty())
-            throw runtime_error("Contact is mandatory.");
-        cout << "Consent to participate? (1=yes, 0=no): ";
-        p.consent = readInt(0, 1) == 1;
-        participants.push_back(p);
-        cout << "Participant registered.\n";
+    int countCompletedRecursive(size_t index) const {
+        if (index >= tokens.size()) return 0;
+        return (tokens[index].status == "Completed" ? 1 : 0) + countCompletedRecursive(index + 1);
     }
+    static void writeString(ofstream &out, const string &s) { out << quoted(s) << '\n'; }
+    static bool readString(ifstream &in, string &s) { return static_cast<bool>(in >> quoted(s)); }
+    template <typename T>
+    static void writeBinaryValue(ofstream &out, const T &value) {
+        out.write(reinterpret_cast<const char *>(&value), sizeof(T));
+        if (!out) throw runtime_error("Unable to write binary data.");
+    }
+    static void writeBinaryString(ofstream &out, const string &s) {
+        size_t length = s.size();
+        writeBinaryValue(out, length);
+        out.write(s.data(), static_cast<streamsize>(length));
+        if (!out) throw runtime_error("Unable to write binary text.");
+    }  
+    
