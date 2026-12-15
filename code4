@@ -1,0 +1,273 @@
+ void reports() const {
+        cout << "\n========== CAMP REPORT ==========\n";
+        if (!campCreated && participants.empty() && stations.empty() && tokens.empty()) {
+            cout << "No records available.\n"; return;
+        }
+        if (campCreated) cout << "Camp: " << camp.id << " | Venue: " << camp.venue
+                             << " | Date: " << camp.date << " | Organizer: " << camp.organizer
+                             << " | Capacity: " << camp.capacity << '\n';
+        int present = static_cast<int>(count_if(participants.begin(), participants.end(), [](const Participant &p) { return p.attended; }));
+        int completed = countCompletedRecursive(0);
+        int referred = 0, pending = 0;
+        for (const auto &t : tokens) if (t.status == "Referred") ++referred;
+        for (const auto &r : referrals) if (r.followupStatus == "Pending") ++pending;
+        cout << "Registrations: " << participants.size() << '\n';
+        cout << "Attendance: " << present << '\n';
+        cout << "Total tokens: " << tokens.size() << '\n';
+        cout << "Completed screenings: " << completed << '\n';
+        cout << "Referred tokens: " << referred << '\n';
+        cout << "Pending follow-ups: " << pending << '\n';
+        int statusMatrix[4][2] = {{0,0},{0,0},{0,0},{0,0}}; 
+        for (const auto &p : participants) ++statusMatrix[0][p.attended ? 1 : 0];
+        cout << "Attendance matrix (absent/present): " << statusMatrix[0][0] << "/" << statusMatrix[0][1] << '\n';
+        vector<int> workloads; for (const auto &st : stations) workloads.push_back(st.served);
+        if (!workloads.empty()) cout << "Highest station workload: " << *max_element(workloads.begin(), workloads.end()) << '\n';
+        cout << "\nStation-wise workload:\n";
+        if (stations.empty()) cout << "No stations available.\n";
+        for (const auto &s : stations)
+            cout << s.id << " | " << s.name << " | Staff: " << s.staff
+                 << " | Completed/referred: " << s.served << " | Capacity: " << s.capacity << '\n';
+        cout << "\nReferral report:\n";
+        if (referrals.empty()) cout << "No referrals recorded.\n";
+        for (const auto &r : referrals)
+            cout << r.id << " | Participant: " << r.participantId << " | "
+                 << r.destination << " | Follow-up: " << r.followupStatus << '\n';
+    }
+    void exceptionReport() const {
+        cout << "\n========== EXCEPTION REPORT ==========" << '\n';
+        bool any = false;
+        cout << "\nPending / overdue follow-ups:\n";
+        int today = todayKey();
+        for (const auto &r : referrals) {
+            if (r.followupStatus == "Pending" || r.followupStatus == "Unable to Reach") {
+                cout << r.id << " | Participant " << r.participantId
+                     << " | Date " << r.date << " | " << r.followupStatus;
+                if (today && dateKey(r.date) < today && r.followupStatus == "Pending")
+                    cout << " | OVERDUE";
+                cout << '\n';
+                any = true;
+            }
+        }
+        cout << "\nLow-availability stations (80% or more capacity used):\n";
+        for (const auto &st : stations) {
+            int active = 0;
+            for (const auto &t : tokens)
+                if (t.stationId == st.id && isActive(t.status)) ++active;
+            int used = st.served + active;
+            if (st.capacity > 0 && used * 100 >= st.capacity * 80) {
+                cout << st.id << " | " << st.name << " | Used " << used
+                     << "/" << st.capacity << '\n';
+                any = true;
+            }
+        }
+
+        if (!any) cout << "No pending/overdue follow-ups or low-availability stations.\n";
+    }
+    void saveText() const {
+        ofstream out("healthcare_data.txt");
+        if (!out) throw runtime_error("Could not open text file for writing.");
+        out << "HEALTHCARE_CAMP_V1\n" << campCreated << '\n';
+        if (campCreated) {
+            writeString(out, camp.id); writeString(out, camp.venue); writeString(out, camp.date);
+            writeString(out, camp.organizer); out << camp.capacity << '\n';
+        }
+        out << participants.size() << '\n';
+        for (const auto &p : participants) {
+            writeString(out, p.id); writeString(out, p.name); out << p.age << '\n';
+            writeString(out, p.contact); out << p.consent << ' ' << p.attended << '\n';
+        }
+        out << stations.size() << '\n';
+        for (const auto &s : stations) {
+            writeString(out, s.id); writeString(out, s.name); writeString(out, s.staff); writeString(out, s.slot);
+            out << s.capacity << ' ' << s.served << '\n';
+        }
+        out << tokens.size() << '\n';
+        for (const auto &t : tokens) {
+            out << t.number << '\n'; writeString(out, t.participantId); writeString(out, t.stationId);
+            writeString(out, t.status); writeString(out, t.observation);
+        }
+        out << referrals.size() << '\n';
+        for (const auto &r : referrals) {
+            writeString(out, r.id); writeString(out, r.participantId); writeString(out, r.note);
+            writeString(out, r.destination); writeString(out, r.date); writeString(out, r.followupStatus);
+        }
+        if (!out) throw runtime_error("Text file write failed.");
+        cout << "Data saved to healthcare_data.txt.\n";
+    }
+    void loadText() {
+        ifstream in("healthcare_data.txt");
+        if (!in) throw runtime_error("Text data file is missing or cannot be opened.");
+        string header;
+        getline(in, header);
+        if (header != "HEALTHCARE_CAMP_V1") throw runtime_error("Text data file format is invalid.");
+        Camp loadedCamp; bool hasCamp = false;
+        vector<Participant> loadedParticipants;
+        vector<Station> loadedStations;
+        vector<Token> loadedTokens;
+        vector<Referral> loadedReferrals;
+        if (!(in >> hasCamp)) throw runtime_error("Text data file is incomplete.");
+        if (hasCamp) {
+            if (!readString(in, loadedCamp.id) || !readString(in, loadedCamp.venue) ||
+                !readString(in, loadedCamp.date) || !readString(in, loadedCamp.organizer) || !(in >> loadedCamp.capacity))
+                throw runtime_error("Invalid camp data in text file.");
+        }
+        size_t n;
+        if (!(in >> n) || n > 100000) throw runtime_error("Invalid participant count.");
+        for (size_t i = 0; i < n; ++i) {
+            Participant p;
+            if (!readString(in, p.id) || !readString(in, p.name) || !(in >> p.age) ||
+                !readString(in, p.contact) || !(in >> p.consent >> p.attended)) throw runtime_error("Invalid participant data.");
+            loadedParticipants.push_back(p);
+        }
+        if (!(in >> n) || n > 100000) throw runtime_error("Invalid station count.");
+        for (size_t i = 0; i < n; ++i) {
+            Station s;
+            if (!readString(in, s.id) || !readString(in, s.name) || !readString(in, s.staff) ||
+                !readString(in, s.slot) || !(in >> s.capacity >> s.served)) throw runtime_error("Invalid station data.");
+            loadedStations.push_back(s);
+        }
+        if (!(in >> n) || n > 1000000) throw runtime_error("Invalid token count.");
+        for (size_t i = 0; i < n; ++i) {
+            Token t;
+            if (!(in >> t.number) || !readString(in, t.participantId) || !readString(in, t.stationId) ||
+                !readString(in, t.status) || !readString(in, t.observation)) throw runtime_error("Invalid token data.");
+            loadedTokens.push_back(t);
+        }
+        if (!(in >> n) || n > 100000) throw runtime_error("Invalid referral count.");
+        for (size_t i = 0; i < n; ++i) {
+            Referral r;
+            if (!readString(in, r.id) || !readString(in, r.participantId) || !readString(in, r.note) ||
+                !readString(in, r.destination) || !readString(in, r.date) || !readString(in, r.followupStatus))
+                throw runtime_error("Invalid referral data.");
+            loadedReferrals.push_back(r);
+        }
+        camp = loadedCamp; campCreated = hasCamp;
+        participants.swap(loadedParticipants); stations.swap(loadedStations);
+        tokens.swap(loadedTokens); referrals.swap(loadedReferrals);
+        rebuildIndexes();
+        logAction("Text data loaded");
+        cout << "Saved records restored from text file.\n";
+    }
+    void saveBinary() const {
+        ofstream out("healthcare_data.bin", ios::binary);
+        if (!out) throw runtime_error("Could not open binary file for writing.");
+        const string magic = "HCBIN1";
+        out.write(magic.data(), static_cast<streamsize>(magic.size()));
+        writeBinaryValue(out, campCreated);
+        if (campCreated) {
+            writeBinaryString(out, camp.id); writeBinaryString(out, camp.venue); writeBinaryString(out, camp.date);
+            writeBinaryString(out, camp.organizer); writeBinaryValue(out, camp.capacity);
+        }
+        size_t n = participants.size(); writeBinaryValue(out, n);
+        for (const auto &p : participants) {
+            writeBinaryString(out, p.id); writeBinaryString(out, p.name); writeBinaryValue(out, p.age);
+            writeBinaryString(out, p.contact); writeBinaryValue(out, p.consent); writeBinaryValue(out, p.attended);
+        }
+        n = stations.size(); writeBinaryValue(out, n);
+        for (const auto &s : stations) {
+            writeBinaryString(out, s.id); writeBinaryString(out, s.name); writeBinaryString(out, s.staff);
+            writeBinaryString(out, s.slot); writeBinaryValue(out, s.capacity); writeBinaryValue(out, s.served);
+        }
+        n = tokens.size(); writeBinaryValue(out, n);
+        for (const auto &t : tokens) {
+            writeBinaryValue(out, t.number); writeBinaryString(out, t.participantId); writeBinaryString(out, t.stationId);
+            writeBinaryString(out, t.status); writeBinaryString(out, t.observation);
+        }
+        n = referrals.size(); writeBinaryValue(out, n);
+        for (const auto &r : referrals) {
+            writeBinaryString(out, r.id); writeBinaryString(out, r.participantId); writeBinaryString(out, r.note);
+            writeBinaryString(out, r.destination); writeBinaryString(out, r.date); writeBinaryString(out, r.followupStatus);
+        }
+        if (!out) throw runtime_error("Binary file write failed.");
+        cout << "Data saved to healthcare_data.bin.\n";
+    }
+    void loadBinary() {
+        ifstream in("healthcare_data.bin", ios::binary);
+        if (!in) throw runtime_error("Binary data file is missing or cannot be opened.");
+        char magic[6]; in.read(magic, 6);
+        if (!in || string(magic, 6) != "HCBIN1") throw runtime_error("Binary file format is invalid.");
+        Camp loadedCamp; bool hasCamp;
+        vector<Participant> lp; vector<Station> ls; vector<Token> lt; vector<Referral> lr;
+        if (!readBinaryValue(in, hasCamp)) throw runtime_error("Binary file is incomplete.");
+        if (hasCamp) {
+            if (!readBinaryString(in, loadedCamp.id) || !readBinaryString(in, loadedCamp.venue) ||
+                !readBinaryString(in, loadedCamp.date) || !readBinaryString(in, loadedCamp.organizer) ||
+                !readBinaryValue(in, loadedCamp.capacity)) throw runtime_error("Invalid binary camp data.");
+        }
+        size_t n;
+        if (!readBinaryValue(in, n) || n > 100000) throw runtime_error("Invalid binary participant count.");
+        for (size_t i = 0; i < n; ++i) {
+            Participant p;
+            if (!readBinaryString(in, p.id) || !readBinaryString(in, p.name) || !readBinaryValue(in, p.age) ||
+                !readBinaryString(in, p.contact) || !readBinaryValue(in, p.consent) || !readBinaryValue(in, p.attended))
+                throw runtime_error("Invalid binary participant record.");
+            lp.push_back(p);
+        }
+        if (!readBinaryValue(in, n) || n > 100000) throw runtime_error("Invalid binary station count.");
+        for (size_t i = 0; i < n; ++i) {
+            Station s;
+            if (!readBinaryString(in, s.id) || !readBinaryString(in, s.name) || !readBinaryString(in, s.staff) ||
+                !readBinaryString(in, s.slot) || !readBinaryValue(in, s.capacity) || !readBinaryValue(in, s.served))
+                throw runtime_error("Invalid binary station record.");
+            ls.push_back(s);
+        }
+        if (!readBinaryValue(in, n) || n > 1000000) throw runtime_error("Invalid binary token count.");
+        for (size_t i = 0; i < n; ++i) {
+            Token t;
+            if (!readBinaryValue(in, t.number) || !readBinaryString(in, t.participantId) ||
+                !readBinaryString(in, t.stationId) || !readBinaryString(in, t.status) ||
+                !readBinaryString(in, t.observation)) throw runtime_error("Invalid binary token record.");
+            lt.push_back(t);
+        }
+        if (!readBinaryValue(in, n) || n > 100000) throw runtime_error("Invalid binary referral count.");
+        for (size_t i = 0; i < n; ++i) {
+            Referral r;
+            if (!readBinaryString(in, r.id) || !readBinaryString(in, r.participantId) ||
+                !readBinaryString(in, r.note) || !readBinaryString(in, r.destination) ||
+                !readBinaryString(in, r.date) || !readBinaryString(in, r.followupStatus))
+                throw runtime_error("Invalid binary referral record.");
+            lr.push_back(r);
+        }
+        camp = loadedCamp; campCreated = hasCamp;
+        participants.swap(lp); stations.swap(ls); tokens.swap(lt); referrals.swap(lr);
+        rebuildIndexes(); logAction("Binary data loaded");
+        cout << "Records restored from binary file.\n";
+    }
+    void showQueue() const {
+        bool found = false;
+        cout << "\n--- Queue (Waiting / In Progress) ---\n";
+        for (const auto &t : tokens) if (isActive(t.status)) {
+            cout << "Token " << t.number << " | Participant " << t.participantId
+                 << " | Station " << t.stationId << " | " << t.status << '\n';
+            found = true;
+        }
+        if (!found) cout << "Queue is empty.\n";
+    }
+    void showActivity() const {
+        if (activityLog.empty()) { cout << "No recent activity in this session.\n"; return; }
+        cout << "Recent activity:\n";
+        for (const auto &entry : activityLog) cout << "- " << entry << '\n';
+    }
+    static int countPresent(const vector<Participant> &items) {
+        int total = 0; for (const auto &p : items) if (p.attended) ++total; return total;
+    }
+    static int countConsented(const vector<Participant> &items) {
+        int total = 0; for (const auto &p : items) if (p.consent) ++total; return total;
+    }
+    void quickStatistics() const {
+        int (*counter)(const vector<Participant> &) = countPresent;
+        cout << "Attendance count: " << counter(participants) << '\n';
+        counter = countConsented;
+        cout << "Consented registrations: " << counter(participants) << '\n';
+        size_t total = participants.size();
+        Participant *snapshot = total ? new Participant[total] : nullptr;
+        for (size_t i = 0; i < total; ++i) *(snapshot + i) = participants[i];
+        cout << "Dynamic snapshot records: " << total << '\n';
+        delete[] snapshot;
+        Box<int> countBox(static_cast<int>(participants.size()));
+        Box<string> campBox(campCreated ? camp.id : "No camp");
+        showValue("Box template participant count: ", countBox.get());
+        showValue("Box string specialization: ", campBox.get());
+        showValue("Active CampSystem objects: ", CampSystem::getTotalSystems());
+    }
+};
