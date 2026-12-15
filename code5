@@ -1,0 +1,81 @@
+
+int CampSystem::totalSystems = 0;
+void printMenu() {
+    cout << "\n===============================================\n";
+    cout << " HEALTHCARE CAMP REGISTRATION & SCREENING SYSTEM\n";
+    cout << "===============================================\n";
+    cout << " 1. Create / Update Camp\n";
+    cout << " 2. Register Participant\n";
+    cout << " 3. Add Screening Station\n";
+    cout << " 4. Generate Participant Token\n";
+    cout << " 5. Process Screening Queue\n";
+    cout << " 6. Create Referral\n";
+    cout << " 7. Update Referral Follow-up\n";
+    cout << " 8. Search Participant\n";
+    cout << " 9. Modify Participant\n";
+    cout << "10. Display Participants\n";
+    cout << "11. Filter Participants\n";
+    cout << "12. Sort Participants by Name\n";
+    cout << "13. Display Queue\n";
+    cout << "14. Generate Camp Reports\n";
+    cout << "15. Quick Statistics / C++ Concept Demo\n";
+    cout << "16. Save Data (Text File)\n";
+    cout << "17. Load Data (Text File)\n";
+    cout << "18. Save Data (Binary File)\n";
+    cout << "19. Load Data (Binary File)\n";
+    cout << "20. Show Recent Activity\n";
+    cout << "21. Cancel Waiting Token\n";
+    cout << "22. Exception Report (Pending / Overdue / Low Availability)\n";
+    cout << " 0. Exit\n";
+    cout << "-----------------------------------------------\n";
+}
+int main() {
+    CampSystem system;
+    bool running = true;
+    while (running) {
+        printMenu();
+        cout << "Enter your choice: ";
+        string line;
+        getline(cin, line);
+        stringstream ss(line);
+        int choice; char extra;
+        if (!(ss >> choice) || (ss >> extra)) {
+            cout << "Invalid menu input. Please enter a number.\n";
+            continue;
+        }
+        try {
+            switch (choice) {
+                case 1: system.setupCamp(); break;
+                case 2: system.addParticipant(); break;
+                case 3: system.addStation(); break;
+                case 4: system.registerToken(); break;
+                case 5: system.processQueue(); break;
+                case 6: system.createReferral(); break;
+                case 7: system.updateFollowup(); break;
+                case 8: system.searchParticipant(); break;
+                case 9: system.modifyParticipant(); break;
+                case 10: system.listParticipants(); break;
+                case 11: system.filterRecords(); break;
+                case 12: system.sortParticipants(); break;
+                case 13: system.showQueue(); break;
+                case 14: system.reports(); break;
+                case 15: system.quickStatistics(); break;
+                case 16: system.saveText(); break;
+                case 17: system.loadText(); break;
+                case 18: system.saveBinary(); break;
+                case 19: system.loadBinary(); break;
+                case 20: system.showActivity(); break;
+                case 21: system.cancelWaitingToken(); break;
+                case 22: system.exceptionReport(); break;
+                case 0: running = false; cout << "Thank you for using the system.\n"; break;
+                default: cout << "Unsupported menu option. Please choose 0-22.\n";
+            }
+        } catch (const exception &e) {
+            cout << "Error: " << e.what() << '\n';
+            try { throw; }
+            catch (const logic_error &le) { cout << "Please check the related record or operation: " << le.what() << '\n'; }
+            catch (...) { /* The original error has already been displayed. */ }
+        }
+    }
+    return 0;
+}
